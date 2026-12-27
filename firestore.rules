@@ -1,0 +1,427 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidBatchId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 10 && id.matches('^[A-Za-z0-9_\\-]+$');
+    }
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'dtanwar2208@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+    function hasProfile() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+    function getProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function isSupplyChainRole() {
+      return isAdmin() || (hasProfile() && getProfile().role in ['manufacturer', 'distributor', 'pharmacy', 'regulator']);
+    }
+    function isManufacturerOrAdmin() {
+      return isAdmin() || (hasProfile() && getProfile().role == 'manufacturer');
+    }
+    function isPharmacyOrAdmin() {
+      return isAdmin() || (hasProfile() && getProfile().role == 'pharmacy');
+    }
+    function isTransferRole() {
+      return isAdmin() || (hasProfile() && getProfile().role in ['manufacturer', 'distributor', 'pharmacy']);
+    }
+    function isValidSelfRole(role) {
+      return role in ['manufacturer', 'distributor', 'pharmacy', 'customer'];
+    }
+    function isValidAnyRole(role) {
+      return role in ['manufacturer', 'distributor', 'pharmacy', 'customer', 'regulator'];
+    }
+
+    // Entity validation blueprints (no existing()/diff() calls inside)
+    function isValidUserProfile(d) {
+      return d.keys().hasAll(['uid', 'displayName', 'role', 'entityId', 'entityName', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'displayName', 'role', 'entityId', 'entityName', 'createdAt', 'updatedAt'])
+        && d.uid is string && d.uid == request.auth.uid && d.uid.size() >= 1 && d.uid.size() <= 128
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 100
+        && d.role is string && isValidAnyRole(d.role)
+        && d.entityId is int && d.entityId >= 0
+        && d.entityName is string && d.entityName.size() >= 1 && d.entityName.size() <= 100
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateContact(d) {
+      return d.keys().hasAll(['ownerUid', 'email', 'updatedAt'])
+        && d.keys().hasOnly(['ownerUid', 'email', 'phone', 'address', 'updatedAt'])
+        && d.ownerUid is string && d.ownerUid == request.auth.uid && d.ownerUid.size() <= 128
+        && d.email is string && d.email.size() >= 3 && d.email.size() <= 200
+        && (!('phone' in d) || (d.phone is string && d.phone.size() <= 20))
+        && (!('address' in d) || (d.address is string && d.address.size() <= 255))
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidSeedSentinel(d) {
+      return d.keys().hasAll(['seeded', 'seededBy', 'seededAt'])
+        && d.keys().hasOnly(['seeded', 'seededBy', 'seededAt'])
+        && d.seeded is bool
+        && d.seededBy is string && d.seededBy == request.auth.uid && d.seededBy.size() <= 128
+        && d.seededAt is timestamp;
+    }
+
+    function isValidManufacturer(d) {
+      return d.keys().hasAll(['M_ID', 'M_NAME', 'M_CITY', 'LICENSE_CODE', 'ownerUid', 'createdAt'])
+        && d.keys().hasOnly(['M_ID', 'M_NAME', 'M_CITY', 'LICENSE_CODE', 'ownerUid', 'createdAt'])
+        && d.M_ID is int && d.M_ID >= 1
+        && d.M_NAME is string && d.M_NAME.size() >= 1 && d.M_NAME.size() <= 100
+        && d.M_CITY is string && d.M_CITY.size() <= 50
+        && d.LICENSE_CODE is string && d.LICENSE_CODE.size() >= 1 && d.LICENSE_CODE.size() <= 50
+        && d.ownerUid is string && d.ownerUid == request.auth.uid && d.ownerUid.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidMedicine(d) {
+      return d.keys().hasAll(['MED_ID', 'MED_NAME', 'MED_CATEGORY', 'M_ID', 'ownerUid', 'createdAt'])
+        && d.keys().hasOnly(['MED_ID', 'MED_NAME', 'MED_CATEGORY', 'M_ID', 'ownerUid', 'createdAt'])
+        && d.MED_ID is int && d.MED_ID >= 1
+        && d.MED_NAME is string && d.MED_NAME.size() >= 1 && d.MED_NAME.size() <= 100
+        && d.MED_CATEGORY is string && d.MED_CATEGORY.size() >= 1 && d.MED_CATEGORY.size() <= 30
+        && d.M_ID is int && d.M_ID >= 1
+        && d.ownerUid is string && d.ownerUid == request.auth.uid && d.ownerUid.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidStakeholder(d) {
+      return d.keys().hasAll(['S_ID', 'S_NAME', 'S_TYPE', 'S_ADDRESS', 'ownerUid', 'createdAt'])
+        && d.keys().hasOnly(['S_ID', 'S_NAME', 'S_TYPE', 'S_ADDRESS', 'ownerUid', 'createdAt'])
+        && d.S_ID is int && d.S_ID >= 1
+        && d.S_NAME is string && d.S_NAME.size() >= 1 && d.S_NAME.size() <= 100
+        && d.S_TYPE is string && d.S_TYPE in ['Manufacturer', 'Distributor', 'Pharmacy']
+        && d.S_ADDRESS is string && d.S_ADDRESS.size() <= 255
+        && d.ownerUid is string && d.ownerUid == request.auth.uid && d.ownerUid.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidBatch(d) {
+      return d.keys().hasAll(['BATCH_ID', 'MED_ID', 'MFG_DATE', 'EXPIRY_DATE', 'ROOT_HASH', 'ownerUid', 'createdAt'])
+        && d.keys().hasOnly(['BATCH_ID', 'MED_ID', 'MFG_DATE', 'EXPIRY_DATE', 'ROOT_HASH', 'ownerUid', 'createdAt'])
+        && isValidBatchId(d.BATCH_ID)
+        && d.MED_ID is int && d.MED_ID >= 1
+        && isValidDateStr(d.MFG_DATE)
+        && isValidDateStr(d.EXPIRY_DATE)
+        && d.ROOT_HASH is string && d.ROOT_HASH.size() >= 32 && d.ROOT_HASH.size() <= 64
+        && d.ownerUid is string && d.ownerUid == request.auth.uid && d.ownerUid.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidInventory(d) {
+      return d.keys().hasAll(['INV_ID', 'BATCH_ID', 'S_ID', 'QUANTITY', 'INV_STATUS', 'ownerUid', 'updatedAt'])
+        && d.keys().hasOnly(['INV_ID', 'BATCH_ID', 'S_ID', 'QUANTITY', 'INV_STATUS', 'ownerUid', 'updatedAt'])
+        && d.INV_ID is int && d.INV_ID >= 1
+        && isValidBatchId(d.BATCH_ID)
+        && d.S_ID is int && d.S_ID >= 1
+        && d.QUANTITY is int && d.QUANTITY >= 0
+        && d.INV_STATUS is string && d.INV_STATUS in ['Available', 'Sold']
+        && d.ownerUid is string && d.ownerUid.size() >= 1 && d.ownerUid.size() <= 128
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidTransferLog(d) {
+      return d.keys().hasAll(['LOG_ID', 'BATCH_ID', 'SENDER_ID', 'RECEIVER_ID', 'TRANSFER_DATE', 'PARENT_HASH', 'CURRENT_HASH', 'ownerUid', 'createdAt'])
+        && d.keys().hasOnly(['LOG_ID', 'BATCH_ID', 'SENDER_ID', 'RECEIVER_ID', 'TRANSFER_DATE', 'PARENT_HASH', 'CURRENT_HASH', 'ownerUid', 'createdAt'])
+        && d.LOG_ID is int && d.LOG_ID >= 1
+        && isValidBatchId(d.BATCH_ID)
+        && d.SENDER_ID is int && d.SENDER_ID >= 1
+        && d.RECEIVER_ID is int && d.RECEIVER_ID >= 1
+        && d.TRANSFER_DATE is string && d.TRANSFER_DATE.size() >= 10 && d.TRANSFER_DATE.size() <= 32
+        && d.PARENT_HASH is string && d.PARENT_HASH.size() >= 32 && d.PARENT_HASH.size() <= 64
+        && d.CURRENT_HASH is string && d.CURRENT_HASH.size() >= 32 && d.CURRENT_HASH.size() <= 64
+        && d.ownerUid is string && d.ownerUid.size() >= 1 && d.ownerUid.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidCustomerPublic(d) {
+      return d.keys().hasAll(['CUST_ID', 'CUST_NAME', 'ownerUid', 'createdAt'])
+        && d.keys().hasOnly(['CUST_ID', 'CUST_NAME', 'ownerUid', 'createdAt'])
+        && d.CUST_ID is int && d.CUST_ID >= 1
+        && d.CUST_NAME is string && d.CUST_NAME.size() >= 1 && d.CUST_NAME.size() <= 100
+        && d.ownerUid is string && d.ownerUid == request.auth.uid && d.ownerUid.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidCustomerPrivateInfo(d) {
+      return d.keys().hasAll(['ownerUid', 'PHONE', 'updatedAt'])
+        && d.keys().hasOnly(['ownerUid', 'PHONE', 'updatedAt'])
+        && d.ownerUid is string && d.ownerUid == request.auth.uid && d.ownerUid.size() <= 128
+        && d.PHONE is string && d.PHONE.size() <= 20
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidSaleRecord(d) {
+      return d.keys().hasAll(['SALE_ID', 'BATCH_ID', 'CUST_ID', 'S_ID', 'SALE_DATE', 'ownerUid', 'createdAt'])
+        && d.keys().hasOnly(['SALE_ID', 'BATCH_ID', 'CUST_ID', 'S_ID', 'SALE_DATE', 'ownerUid', 'createdAt'])
+        && d.SALE_ID is int && d.SALE_ID >= 1
+        && isValidBatchId(d.BATCH_ID)
+        && d.CUST_ID is int && d.CUST_ID >= 1
+        && d.S_ID is int && d.S_ID >= 1
+        && isValidDateStr(d.SALE_DATE)
+        && d.ownerUid is string && d.ownerUid == request.auth.uid && d.ownerUid.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidRegulatoryAlert(d) {
+      return d.keys().hasAll(['ALERT_ID', 'BATCH_ID', 'REASON', 'ALERT_TIME', 'ownerUid', 'createdAt'])
+        && d.keys().hasOnly(['ALERT_ID', 'BATCH_ID', 'REASON', 'ALERT_TIME', 'ownerUid', 'createdAt'])
+        && d.ALERT_ID is int && d.ALERT_ID >= 1
+        && isValidBatchId(d.BATCH_ID)
+        && d.REASON is string && d.REASON.size() >= 1 && d.REASON.size() <= 500
+        && d.ALERT_TIME is string && d.ALERT_TIME.size() >= 10 && d.ALERT_TIME.size() <= 32
+        && d.ownerUid is string && d.ownerUid == request.auth.uid && d.ownerUid.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    // Trusted admin markers (read own only, no client writes)
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // Seed sentinel
+    match /meta/{docId} {
+      allow get: if isVerifiedUser() && isValidId(docId);
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(docId) && docId == 'seed'
+        && isValidSeedSentinel(incoming()) && incoming().seededAt == request.time;
+      allow update: if isAdmin() && isValidId(docId) && isValidSeedSentinel(incoming())
+        && incoming().seededAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['seeded', 'seededBy', 'seededAt']);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // User role profiles (non-PII)
+    match /users/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(uid) && request.auth.uid == uid
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isValidSelfRole(incoming().role));
+      allow update: if isVerifiedUser() && isValidId(uid) && request.auth.uid == uid
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'entityId', 'entityName', 'updatedAt'])
+        && (isAdmin() || isValidSelfRole(incoming().role));
+      allow delete: if isAdmin() && isValidId(uid);
+
+      // Strict PII isolation
+      match /private/{docId} {
+        allow get: if isVerifiedUser() && isValidId(uid) && isValidId(docId)
+          && (request.auth.uid == uid || isAdmin());
+        allow list: if false;
+        allow create: if isVerifiedUser() && isValidId(uid) && isValidId(docId)
+          && request.auth.uid == uid
+          && isValidUserPrivateContact(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(uid) && isValidId(docId)
+          && request.auth.uid == uid
+          && isValidUserPrivateContact(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'address', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(uid) && isValidId(docId)
+          && (request.auth.uid == uid || isAdmin());
+      }
+    }
+
+    // Manufacturers directory
+    match /manufacturers/{mId} {
+      allow get: if isVerifiedUser() && isValidId(mId);
+      allow list: if isVerifiedUser() && resource.data.M_ID >= 1;
+      allow create: if isVerifiedUser() && isValidId(mId)
+        && isValidManufacturer(incoming()) && incoming().createdAt == request.time
+        && isManufacturerOrAdmin();
+      allow update: if isAdmin() && isValidId(mId)
+        && isValidManufacturer(incoming())
+        && incoming().M_ID == existing().M_ID
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['M_NAME', 'M_CITY', 'LICENSE_CODE']);
+      allow delete: if isAdmin() && isValidId(mId);
+    }
+
+    // Medicines catalog
+    match /medicines/{medId} {
+      allow get: if isVerifiedUser() && isValidId(medId);
+      allow list: if isVerifiedUser() && resource.data.MED_ID >= 1;
+      allow create: if isVerifiedUser() && isValidId(medId)
+        && isValidMedicine(incoming()) && incoming().createdAt == request.time
+        && isManufacturerOrAdmin();
+      allow update: if isAdmin() && isValidId(medId)
+        && isValidMedicine(incoming())
+        && incoming().MED_ID == existing().MED_ID
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['MED_NAME', 'MED_CATEGORY', 'M_ID']);
+      allow delete: if isAdmin() && isValidId(medId);
+    }
+
+    // Stakeholders directory
+    match /stakeholders/{sId} {
+      allow get: if isVerifiedUser() && isValidId(sId);
+      allow list: if isVerifiedUser() && resource.data.S_ID >= 1;
+      allow create: if isVerifiedUser() && isValidId(sId)
+        && isValidStakeholder(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(sId)
+        && isValidStakeholder(incoming())
+        && incoming().S_ID == existing().S_ID
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['S_NAME', 'S_TYPE', 'S_ADDRESS']);
+      allow delete: if isAdmin() && isValidId(sId);
+    }
+
+    // Batches (readable for authenticity verification by any verified user)
+    match /batches/{batchId} {
+      allow get: if isVerifiedUser() && isValidBatchId(batchId);
+      allow list: if isVerifiedUser() && resource.data.MED_ID >= 1;
+      allow create: if isVerifiedUser() && isValidBatchId(batchId)
+        && isValidBatch(incoming())
+        && incoming().BATCH_ID == batchId
+        && incoming().createdAt == request.time
+        && isManufacturerOrAdmin();
+      allow update: if isAdmin() && isValidBatchId(batchId)
+        && isValidBatch(incoming())
+        && incoming().BATCH_ID == existing().BATCH_ID
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['MED_ID', 'MFG_DATE', 'EXPIRY_DATE', 'ROOT_HASH']);
+      allow delete: if isAdmin() && isValidBatchId(batchId);
+    }
+
+    // Inventory (1:1 keyed by BATCH_ID; list restricted to supply chain roles)
+    match /inventory/{batchId} {
+      allow get: if isVerifiedUser() && isValidBatchId(batchId);
+      allow list: if isVerifiedUser() && isSupplyChainRole();
+      allow create: if isVerifiedUser() && isValidBatchId(batchId)
+        && isValidInventory(incoming())
+        && incoming().BATCH_ID == batchId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isManufacturerOrAdmin();
+      allow update: if isVerifiedUser() && isValidBatchId(batchId)
+        && isValidInventory(incoming())
+        && incoming().BATCH_ID == existing().BATCH_ID
+        && incoming().INV_ID == existing().INV_ID
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (existing().INV_STATUS == 'Available' && isTransferRole()
+            && incoming().INV_STATUS == 'Available'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['S_ID', 'updatedAt'])) ||
+          (existing().INV_STATUS == 'Available' && isPharmacyOrAdmin()
+            && incoming().INV_STATUS == 'Sold'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['INV_STATUS', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidBatchId(batchId);
+    }
+
+    // Transfer log (append-only for supply chain; readable for reverse trace)
+    match /transferLogs/{logId} {
+      allow get: if isVerifiedUser() && isValidId(logId);
+      allow list: if isVerifiedUser() && resource.data.LOG_ID >= 1;
+      allow create: if isVerifiedUser() && isValidId(logId)
+        && isValidTransferLog(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && isTransferRole();
+      allow update: if isAdmin() && isValidId(logId)
+        && isValidTransferLog(incoming())
+        && incoming().LOG_ID == existing().LOG_ID
+        && incoming().BATCH_ID == existing().BATCH_ID
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['CURRENT_HASH']);
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    // Customers (non-PII display record)
+    match /customers/{custId} {
+      allow get: if isVerifiedUser() && isValidId(custId)
+        && (isSupplyChainRole() || existing().ownerUid == request.auth.uid);
+      allow list: if isVerifiedUser() && (isSupplyChainRole() || resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(custId)
+        && isValidCustomerPublic(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(custId)
+        && isValidCustomerPublic(incoming())
+        && incoming().CUST_ID == existing().CUST_ID
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['CUST_NAME']);
+      allow delete: if isAdmin() && isValidId(custId);
+
+      // Isolated customer PII (phone number)
+      match /private/{docId} {
+        allow get: if isVerifiedUser() && isValidId(custId) && isValidId(docId)
+          && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if false;
+        allow create: if isVerifiedUser() && isValidId(custId) && isValidId(docId)
+          && isValidCustomerPrivateInfo(incoming()) && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(custId) && isValidId(docId)
+          && (isAdmin() || existing().ownerUid == request.auth.uid)
+          && isValidCustomerPrivateInfo(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['PHONE', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(custId) && isValidId(docId);
+      }
+    }
+
+    // Sales (1:1 keyed by BATCH_ID; customers can only read their own linked entity purchases)
+    match /sales/{batchId} {
+      allow get: if isVerifiedUser() && isValidBatchId(batchId)
+        && (isSupplyChainRole() || (hasProfile() && existing().CUST_ID == getProfile().entityId));
+      allow list: if isVerifiedUser()
+        && (isSupplyChainRole() || (hasProfile() && resource.data.CUST_ID == getProfile().entityId));
+      allow create: if isVerifiedUser() && isValidBatchId(batchId)
+        && isValidSaleRecord(incoming())
+        && incoming().BATCH_ID == batchId
+        && incoming().createdAt == request.time
+        && isPharmacyOrAdmin();
+      allow update: if false;
+      allow delete: if isAdmin() && isValidBatchId(batchId);
+    }
+
+    // Regulatory alerts (supply chain & regulator audit log)
+    match /regulatoryAlerts/{alertId} {
+      allow get: if isVerifiedUser() && isValidId(alertId) && isSupplyChainRole();
+      allow list: if isVerifiedUser() && isSupplyChainRole();
+      allow create: if isVerifiedUser() && isValidId(alertId)
+        && isValidRegulatoryAlert(incoming()) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(alertId);
+    }
+  }
+}

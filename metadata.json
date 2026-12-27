@@ -1,0 +1,6 @@
+{
+  "name": "MedTrace",
+  "description": "Pharmaceutical supply chain traceability and BCNF database frontend for tracking drug batches, hash-verified transfers, sales, expiry checks, and regulatory alerts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

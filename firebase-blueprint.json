@@ -1,0 +1,251 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public role and linked entity mapping for an authenticated MedTrace user (no PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["manufacturer", "distributor", "pharmacy", "customer", "regulator"] },
+        "entityId": { "type": "integer", "description": "Linked M_ID, S_ID, or CUST_ID (0 for regulator)." },
+        "entityName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "entityId", "entityName", "createdAt", "updatedAt"]
+    },
+    "UserPrivateContact": {
+      "title": "UserPrivateContact",
+      "description": "Isolated PII document storing user email, phone, and address.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 255 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "email", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted marker document designating a regulator/admin UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["uid"]
+    },
+    "SeedSentinel": {
+      "title": "SeedSentinel",
+      "description": "Guard sentinel preventing duplicate sample dataset seeding.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seededBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "seededAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "seededBy", "seededAt"]
+    },
+    "Manufacturer": {
+      "title": "Manufacturer",
+      "description": "Pharmaceutical manufacturer entity (BCNF MANUFACTURERS table).",
+      "type": "object",
+      "properties": {
+        "M_ID": { "type": "integer" },
+        "M_NAME": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "M_CITY": { "type": "string", "maxLength": 50 },
+        "LICENSE_CODE": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["M_ID", "M_NAME", "M_CITY", "LICENSE_CODE", "ownerUid", "createdAt"]
+    },
+    "Medicine": {
+      "title": "Medicine",
+      "description": "Medicine product catalog entry (BCNF MEDICINE table).",
+      "type": "object",
+      "properties": {
+        "MED_ID": { "type": "integer" },
+        "MED_NAME": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "MED_CATEGORY": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "M_ID": { "type": "integer" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["MED_ID", "MED_NAME", "MED_CATEGORY", "M_ID", "ownerUid", "createdAt"]
+    },
+    "Stakeholder": {
+      "title": "Stakeholder",
+      "description": "Supply chain custody stakeholder (Manufacturer, Distributor, or Pharmacy).",
+      "type": "object",
+      "properties": {
+        "S_ID": { "type": "integer" },
+        "S_NAME": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "S_TYPE": { "type": "string", "enum": ["Manufacturer", "Distributor", "Pharmacy"] },
+        "S_ADDRESS": { "type": "string", "maxLength": 255 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["S_ID", "S_NAME", "S_TYPE", "S_ADDRESS", "ownerUid", "createdAt"]
+    },
+    "Batch": {
+      "title": "Batch",
+      "description": "Manufactured medicine batch with root MD5 hash.",
+      "type": "object",
+      "properties": {
+        "BATCH_ID": { "type": "string", "minLength": 1, "maxLength": 10, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "MED_ID": { "type": "integer" },
+        "MFG_DATE": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "EXPIRY_DATE": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "ROOT_HASH": { "type": "string", "minLength": 32, "maxLength": 64 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["BATCH_ID", "MED_ID", "MFG_DATE", "EXPIRY_DATE", "ROOT_HASH", "ownerUid", "createdAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Single custody record per batch (BCNF INVENTORY table).",
+      "type": "object",
+      "properties": {
+        "INV_ID": { "type": "integer" },
+        "BATCH_ID": { "type": "string", "minLength": 1, "maxLength": 10, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "S_ID": { "type": "integer" },
+        "QUANTITY": { "type": "integer" },
+        "INV_STATUS": { "type": "string", "enum": ["Available", "Sold"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["INV_ID", "BATCH_ID", "S_ID", "QUANTITY", "INV_STATUS", "ownerUid", "updatedAt"]
+    },
+    "TransferLog": {
+      "title": "TransferLog",
+      "description": "Hash-chained transfer hop between stakeholders (BCNF TRANSFER_LOG table).",
+      "type": "object",
+      "properties": {
+        "LOG_ID": { "type": "integer" },
+        "BATCH_ID": { "type": "string", "minLength": 1, "maxLength": 10, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "SENDER_ID": { "type": "integer" },
+        "RECEIVER_ID": { "type": "integer" },
+        "TRANSFER_DATE": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "PARENT_HASH": { "type": "string", "minLength": 32, "maxLength": 64 },
+        "CURRENT_HASH": { "type": "string", "minLength": 32, "maxLength": 64 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["LOG_ID", "BATCH_ID", "SENDER_ID", "RECEIVER_ID", "TRANSFER_DATE", "PARENT_HASH", "CURRENT_HASH", "ownerUid", "createdAt"]
+    },
+    "CustomerPublic": {
+      "title": "CustomerPublic",
+      "description": "Non-PII customer display record for supply chain traceability.",
+      "type": "object",
+      "properties": {
+        "CUST_ID": { "type": "integer" },
+        "CUST_NAME": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["CUST_ID", "CUST_NAME", "ownerUid", "createdAt"]
+    },
+    "CustomerPrivateInfo": {
+      "title": "CustomerPrivateInfo",
+      "description": "Isolated PII document storing customer phone number.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "PHONE": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "PHONE", "updatedAt"]
+    },
+    "SaleRecord": {
+      "title": "SaleRecord",
+      "description": "Dispensed retail sale record linking batch to customer.",
+      "type": "object",
+      "properties": {
+        "SALE_ID": { "type": "integer" },
+        "BATCH_ID": { "type": "string", "minLength": 1, "maxLength": 10, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "CUST_ID": { "type": "integer" },
+        "S_ID": { "type": "integer" },
+        "SALE_DATE": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["SALE_ID", "BATCH_ID", "CUST_ID", "S_ID", "SALE_DATE", "ownerUid", "createdAt"]
+    },
+    "RegulatoryAlert": {
+      "title": "RegulatoryAlert",
+      "description": "Audit alert logged on rejected transfers, unauthorized sales, duplicates, or tampering.",
+      "type": "object",
+      "properties": {
+        "ALERT_ID": { "type": "integer" },
+        "BATCH_ID": { "type": "string", "minLength": 1, "maxLength": 10, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "REASON": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "ALERT_TIME": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ALERT_ID", "BATCH_ID", "REASON", "ALERT_TIME", "ownerUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted regulator/admin UID marker documents."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedSentinel" },
+      "description": "Seed sentinel document preventing duplicate initialization."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII role and linked entity profile for authenticated users."
+    },
+    "/users/{uid}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateContact" },
+      "description": "Strict PII isolation subcollection for user email, phone, and address."
+    },
+    "/manufacturers/{mId}": {
+      "schema": { "$ref": "#/entities/Manufacturer" },
+      "description": "Pharmaceutical manufacturers directory."
+    },
+    "/medicines/{medId}": {
+      "schema": { "$ref": "#/entities/Medicine" },
+      "description": "Registered medicine catalog."
+    },
+    "/stakeholders/{sId}": {
+      "schema": { "$ref": "#/entities/Stakeholder" },
+      "description": "Manufacturers, distributors, and pharmacies in the supply chain."
+    },
+    "/batches/{batchId}": {
+      "schema": { "$ref": "#/entities/Batch" },
+      "description": "Manufactured medicine batches and root MD5 hashes."
+    },
+    "/inventory/{batchId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Keyed by BATCH_ID to enforce 1:1 custody uniqueness per batch."
+    },
+    "/transferLogs/{logId}": {
+      "schema": { "$ref": "#/entities/TransferLog" },
+      "description": "Hash-chained transfer history across stakeholders."
+    },
+    "/customers/{custId}": {
+      "schema": { "$ref": "#/entities/CustomerPublic" },
+      "description": "Non-PII customer display record for reverse traceability."
+    },
+    "/customers/{custId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/CustomerPrivateInfo" },
+      "description": "Strict PII isolation subcollection for customer phone numbers."
+    },
+    "/sales/{batchId}": {
+      "schema": { "$ref": "#/entities/SaleRecord" },
+      "description": "Keyed by BATCH_ID to prevent duplicate sales of the same batch."
+    },
+    "/regulatoryAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/RegulatoryAlert" },
+      "description": "Immutable-style audit log of failed transactions and tampering alerts."
+    }
+  }
+}
